@@ -1,0 +1,1 @@
+"hwmon.pdf": "https://blog.foool.net/wp-content/uploads/linuxdocs/hwmon.pdf"
