@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::collections::HashMap;
-use regex::Regex;
+use std::collections::BTreeMap;
+// use regex::Regex;
 
 // TODO "enable"-type should be bool or something.
 // TODO Alarms... "Section 5.10 Alarms: Each channel or limit may have an associated alarm file, containing a boolean value. 1 means than an alarm condition exists, 0 means no alarm."
@@ -11,59 +11,105 @@ use regex::Regex;
 struct HwmonChip {
     name: String,                   // "the only mandatory attribute"
     sysfs_path: PathBuf,
-    update_interval: Option<u32>,
+    label: Option<String>,
+    update_interval: Option<u64>,
+    update_interval_us: Option<u64>,
     vrm: Option<String>,            // Formatting variations unknown to me; "String" is safest universal type.
-    voltages: Vec<HwmonVoltage>
+    beep_enable: Option<bool>,
+    uevent: Option<String>,
 
+    voltage: BTreeMap<usize, HwmonVoltage>,
+    cpu_vid: BTreeMap<usize, HwmonCpuVidVoltage>,
+    fan: BTreeMap<usize, HwmonFan>,
+    pwm: BTreeMap<usize, HwmonPwm>,
+    temperature: BTreeMap<usize, HwmonTemperature>,
+    current: BTreeMap<usize, HwmonCurrent>,
+    power: BTreeMap<usize, HwmonPower>,
+    energy: BTreeMap<usize, HwmonEnergy>,
+    humidity: BTreeMap<usize, HwmonHumidity>
 }
 
 impl HwmonChip {
     
     fn from_sysfs(path: &PathBuf) -> Result<Self, String> {
 
-        let name = std::fs::read_to_string(
-            path.join("name")
-        ).expect(
-            &format!("Failed to read '{}/name'.", path.to_str().unwrap())
-        );
-
-
         let mut chip: HwmonChip = Self {
-            name: name.to_owned(),
             sysfs_path: path.to_owned(),
             ..Self::default()
         };
-
-        // TODO is this the best approach? Anything cleaner than this?
-        // let mut available_files: Vec<PathBuf> vec![];
-
-        let hwmon_chip_read_dir = std::fs::read_dir(path)
-            .expect( &format!("Failed to read '{}'.", path.to_str().unwrap()) );
-
-        let available_files: Vec<PathBuf> = hwmon_chip_read_dir
+        
+        let available_files: Vec<PathBuf> = std::fs::read_dir(path)
+            .expect( &format!("Failed to read '{}'.", path.to_str().unwrap()) )
             .map(|dir_entry| dir_entry.unwrap().path())
             .filter(|filepath| filepath.is_file())
             .collect();
 
-        
-        for channel in 0..100 {
-            let channel_regex = Regex::new(&format!(r"^in{channel}_")).unwrap();
-            let attribute_paths: Vec<PathBuf> = available_files
-                .iter()
-                .filter(|pb| {
-                    pb.file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| channel_regex.is_match(name))
-                })
-                .cloned()
-                .collect();
 
-            if attribute_paths.len() > 0 {
-                chip.voltages.push( HwmonVoltage::from_sysfs(&attribute_paths).unwrap() );
+        for file in available_files {
+            
+            let filename = file.file_name().and_then(|name| name.to_str()).unwrap();
+
+            let raw_data = std::fs::read_to_string(&file)
+                .expect(&format!("Failed to read file '{}'", &filename));
+
+            let raw_data = raw_data.trim(); // Shadowing due to lifetime concerns.
+
+            match filename {
+                //
+                // Global Characteristics
+                //
+                "name" => chip.name = raw_data.to_owned(),
+                "label" => chip.label = Some(raw_data.to_owned()),
+                "update_interval" => {
+                    let data_parse: u64 = raw_data.parse().expect(&format!("Parse Error: {} with '{}' to u64.", filename, raw_data));
+                    chip.update_interval = Some(data_parse);
+                },
+                "update_interval_us" => {
+                    let data_parse: u64 = raw_data.parse().expect(&format!("Parse Error: {} with '{}' to u64.", filename, raw_data));
+                    chip.update_interval_us = Some(data_parse);
+                },
+                "vrm" => chip.vrm = Some(raw_data.to_owned()),
+                "beep_enable" => {
+                    match raw_data {
+                        "true" | "1" => Some(true),
+                        "false" | "0" => Some(false),
+                        _ => return Err(format!("Parse Error: {} with '{}' to bool.", filename, raw_data))
+                    };
+                },
+                "uevent" => chip.uevent = Some(raw_data.to_owned()),
+                _ => {
+
+                    let (attribute_prefix, attribute_suffix) = file
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .map(|name| name.split_once('_').unwrap_or((name, "")))  // Ensures unsplittable items, e.g. "pwm7", parse properly.
+                        .unwrap();
+                    let type_channel_boundary = attribute_prefix.find(|c: char| c.is_ascii_digit()).unwrap();
+                    let (attribute_type, attribute_channel_str) = attribute_prefix.split_at(type_channel_boundary);
+                    let attribute_channel: usize = attribute_channel_str.parse::<usize>().unwrap();
+                    //
+                    // Attributes
+                    //
+                    match attribute_type {
+                        "in" => {
+                            let voltage = chip.voltage.entry(attribute_channel).or_default();  // TODO this does not set runtime_prefix. Unnecessary? Getter can calculate this.
+                            voltage.set(attribute_suffix, raw_data);
+                        },
+                        "cpu" => println!("Not yet implemented! ({attribute_type})"),
+                        "fan" => println!("Not yet implemented! ({attribute_type})"),
+                        "pwm" => println!("Not yet implemented! ({attribute_type})"),
+                        "temp" => println!("Not yet implemented! ({attribute_type})"),
+                        "curr" => println!("Not yet implemented! ({attribute_type})"),
+                        "power" => println!("Not yet implemented! ({attribute_type})"),
+                        "energy" => println!("Not yet implemented! ({attribute_type})"),
+                        "humidity" => println!("Not yet implemented! ({attribute_type})"),
+                        "intrusion" => println!("Not yet implemented! ({attribute_type})"),
+                        _ => panic!("THE SKY IS FALLING! WE SAW AN UNEXPECTED ATTRIBUTE TYPE!") // todo replace me!
+                    }
+                }
+                
             }
-            else {
-                break;
-            }
+
         }
 
         Ok(chip)
@@ -169,6 +215,33 @@ impl HwmonVoltage {
 
     }
 
+    fn set(&mut self, characteristic: &str, value: &str) {
+        //
+        // Set characteristic of attribute using keyword.
+        //
+
+        match characteristic {
+            "min" => self.minimum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "lcrit" => self.critical_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "lemergency" => self.emergency_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "max" => self.maximum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "crit" => self.critical_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "emergency" => self.emergency_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "input" => self.input_millivolts = Some(value.parse::<i64>().unwrap()),
+            "average" => self.average_millivolts = Some(value.parse::<i64>().unwrap()),
+            "lowest" => self.lowest_millivolts = Some(value.parse::<i64>().unwrap()),
+            "highest" => self.highest_millivolts = Some(value.parse::<i64>().unwrap()),
+            "label" => self.label = Some(value.to_owned()),
+            "enable" => self.enable = match value {
+                "true" | "1" => Some(true),
+                "false" | "0" | _ => Some(false)
+            },
+            "rated_min" => self.rated_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
+            "rated_max" => self.rated_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
+            _ => eprintln!("Unrecognized attribute {characteristic}={value}")
+        }
+    }
+
     // TODO reset_history, check if sysfs file exists first.
     // TODO set_enable, check if sysfs file exists first.
     // TODO set_minimum
@@ -177,6 +250,7 @@ impl HwmonVoltage {
     // TODO set_critical_maximum
 }
 
+#[derive(Debug, Default)]
 struct HwmonCpuVidVoltage {
     // CPU Core reference voltage, zero-indexed, measured in millivolts.
     runtime_prefix: String,     // "cpuX_vid"
@@ -187,6 +261,7 @@ impl HwmonCpuVidVoltage {
     // TODO default
 }
 
+#[derive(Debug, Default)]
 struct HwmonFan {
     // One-indexed, most units in RPM, others are scalar multipliers
     runtime_prefix: String,
@@ -210,6 +285,7 @@ impl HwmonFan {
     // TODO set_enable
 }
 
+#[derive(Debug, Default)]
 struct HwmonPwm {
     runtime_prefix: String,
     value: Option<u8>,     // PWM, 0:255
@@ -231,6 +307,7 @@ impl HwmonPwm {
     // TODO set_temperature_auto_points
 }
 
+#[derive(Debug, Default)]
 struct HwmonAutoPoint {
     index: u32,
     pwm: Option<u8>,
@@ -242,6 +319,7 @@ impl HwmonAutoPoint {
     // TODO default
 }
 
+#[derive(Debug, Default)]
 struct HwmonTemperature {
     // One-indexed
     runtime_prefix: String,
@@ -284,6 +362,7 @@ impl HwmonTemperature {
     // TODO set_enable
 }
 
+#[derive(Debug, Default)]
 struct HwmonCurrent {
     // One-indexed, "currX"
     runtime_prefix: String,
@@ -310,6 +389,7 @@ impl HwmonCurrent {
     // TODO set_enable
 }
 
+#[derive(Debug, Default)]
 struct HwmonPower {
     // One-indexed, "powerX"
     runtime_prefix: String,
@@ -347,6 +427,7 @@ impl HwmonPower {
     // TODO set_enable
 }
 
+#[derive(Debug, Default)]
 struct HwmonEnergy {
     runtime_prefix: String,
     input: Option<u32>, // microJoule
@@ -358,6 +439,7 @@ impl HwmonEnergy {
     // TODO set_enable
 }
 
+#[derive(Debug, Default)]
 struct HwmonHumidity {
     runtime_prefix: String,
     input: Option<u32>, // milli-percent or "pcm"
@@ -403,20 +485,20 @@ fn main() -> Result<(), String> {
     }
 
 
-    println!("Test: Vec of PathBuf");
-    let mut test_paths: Vec<PathBuf> = Vec::new();
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_alarm"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in0_alarm"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_beep"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_input"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in0_input"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_max"));
-    test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_min"));
-    dbg!(&test_paths);
+    // println!("Test: Vec of PathBuf");
+    // let mut test_paths: Vec<PathBuf> = Vec::new();
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_alarm"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in0_alarm"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_beep"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_input"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in0_input"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_max"));
+    // test_paths.push(PathBuf::from("/sys/class/hwmon/hwmon0/in1_min"));
+    // dbg!(&test_paths);
 
-    println!("\n\nTest: Voltage Struct");
-    let test_voltage = HwmonVoltage::from_sysfs(&test_paths).unwrap();
-    dbg!(&test_voltage);
+    // println!("\n\nTest: Voltage Struct");
+    // let test_voltage = HwmonVoltage::from_sysfs(&test_paths).unwrap();
+    // dbg!(&test_voltage);
 
     println!("\n\nTest: Single HwmonChip struct with all local voltage attributes for that chip");
     let hwmon0_path= PathBuf::from("/sys/class/hwmon/hwmon0");
