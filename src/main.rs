@@ -71,20 +71,25 @@ impl HwmonChip {
                 "vrm" => chip.vrm = Some(raw_data.to_owned()),
                 "beep_enable" => {
                     match raw_data {
-                        "true" | "1" => Some(true),
-                        "false" | "0" => Some(false),
+                        "true" | "1" => chip.beep_enable = Some(true),
+                        "false" | "0" => chip.beep_enable = Some(false),
                         _ => return Err(format!("Parse Error: {} with '{}' to bool.", filename, raw_data))
                     };
                 },
                 "uevent" => chip.uevent = Some(raw_data.to_owned()),
                 _ => {
 
-                    let (attribute_prefix, attribute_suffix) = file
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .map(|name| name.split_once('_').unwrap_or((name, "")))  // Ensures unsplittable items, e.g. "pwm7", parse properly.
-                        .unwrap();
-                    let type_channel_boundary = attribute_prefix.find(|c: char| c.is_ascii_digit()).unwrap();
+                    let (attribute_prefix, attribute_suffix) = filename
+                        .split_once('_')
+                        .unwrap_or((filename, "")); // Ensures unsplittable items, e.g. "pwm7", parse properly.
+
+                    let Some(type_channel_boundary) = attribute_prefix
+                        .find(|c: char| c.is_ascii_digit())
+                    else {
+                        // Covers cases like "samples" or "temp_samples" or something unknown/unclassified.
+                        continue
+                    };
+
                     let (attribute_type, attribute_channel_str) = attribute_prefix.split_at(type_channel_boundary);
                     let attribute_channel: usize = attribute_channel_str.parse::<usize>().unwrap();
                     //
@@ -142,80 +147,8 @@ struct HwmonVoltage {
 }
 
 impl HwmonVoltage {
-    
-    fn from_sysfs(hwmon_paths: &[PathBuf]) -> Result<Self, String> {
 
-        // Method expects only paths corresponding to a specific attribute group will be provided.
-        // Example:
-        // [
-        // "/sys/class/hwmon/hwmon0/in1_alarm",
-        // "/sys/class/hwmon/hwmon0/in1_beep",
-        // "/sys/class/hwmon/hwmon0/in1_input",
-        // "/sys/class/hwmon/hwmon0/in1_max",
-        // "/sys/class/hwmon/hwmon0/in1_min"
-        // ]
-
-        // "in#"
-        let runtime_prefix: &str = hwmon_paths.first().expect("No hwmon paths were given!")
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.split('_').next())
-            .unwrap();
-
-        let mut voltage_attribute = Self {
-            runtime_prefix: runtime_prefix.to_owned(),
-            ..Self::default()
-        };
-
-        // TODO overhaul error-handling
-        for path in hwmon_paths{
-
-            let attribute = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.split_once('_'));
-
-            let raw_value = std::fs::read_to_string(path).expect("Failed to read file");
-            let value = raw_value.trim();
-            
-            // TODO consider universal parsing method, takes prefix+suffix (or just file_name)
-            if let Some((prefix, suffix)) = attribute {
-
-                if prefix != runtime_prefix {
-                    eprintln!("Prefix {prefix} does not match expected prefix {runtime_prefix}");
-                    continue;
-                }
-
-                match suffix {
-                    "min" => voltage_attribute.minimum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "lcrit" => voltage_attribute.critical_minimum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "lemergency" => voltage_attribute.emergency_minimum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "max" => voltage_attribute.maximum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "crit" => voltage_attribute.critical_maximum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "emergency" => voltage_attribute.emergency_maximum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "input" => voltage_attribute.input_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "average" => voltage_attribute.average_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "lowest" => voltage_attribute.lowest_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "highest" => voltage_attribute.highest_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "label" => voltage_attribute.label = Some(value.to_owned()),
-                    "enable" => voltage_attribute.enable = match value {
-                        "true" | "1" => Some(true),
-                        "false" | "0" => Some(false),
-                        _ => return Err(format!("Failed to parse boolean for {prefix}_{suffix}: '{value}'"))
-                    },
-                    "rated_min" => voltage_attribute.rated_minimum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    "rated_max" => voltage_attribute.rated_maximum_millivolts = Some(value.parse::<i64>().expect(&format!("Failed to parse value for {prefix}_{suffix}: '{value}'"))),
-                    _ => eprintln!("Unrecognized attribute {prefix}_{suffix}")
-                }
-            }
-
-        }
-
-        Ok(voltage_attribute)
-
-    }
-
-    fn set(&mut self, characteristic: &str, value: &str) {
+    fn set_characteristic(&mut self, characteristic: &str, value: &str) {
         //
         // Set characteristic of attribute using keyword.
         //
