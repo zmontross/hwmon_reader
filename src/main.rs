@@ -1,11 +1,29 @@
+use std::num::ParseIntError;
 use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
-// use regex::Regex;
 
 // TODO "enable"-type should be bool or something.
 // TODO Alarms... "Section 5.10 Alarms: Each channel or limit may have an associated alarm file, containing a boolean value. 1 means than an alarm condition exists, 0 means no alarm."
 // TODO Intrusion Detection
 // TODO Average Sample configuration
+
+#[derive(Debug)]
+enum HwmonError {
+    Io {
+        path: PathBuf,
+        source: std::io::Error
+    },
+    ParseIntError{
+        culprit: String,
+        raw_data: String,
+        source: ParseIntError
+    },
+    InvalidBoolean{
+        culprit: String,
+        raw_data: String,
+    }
+}
+
 
 #[derive(Debug, Default)]
 struct HwmonChip {
@@ -31,26 +49,62 @@ struct HwmonChip {
 
 impl HwmonChip {
     
-    fn from_sysfs(path: &PathBuf) -> Result<Self, String> {
+    fn from_sysfs(path: &PathBuf) -> Result<Self, HwmonError> {
 
         let mut chip: HwmonChip = Self {
             sysfs_path: path.to_owned(),
             ..Self::default()
         };
-        
-        let available_files: Vec<PathBuf> = std::fs::read_dir(path)
-            .expect( &format!("Failed to read '{}'.", path.to_str().unwrap()) )
-            .map(|dir_entry| dir_entry.unwrap().path())
-            .filter(|filepath| filepath.is_file())
-            .collect();
 
+
+        let entries = std::fs::read_dir(path)
+            .map_err(|error|
+                // Problem reading directory
+                HwmonError::Io{
+                    path: path.to_owned(),
+                    source: error
+                }
+            )?;
+        
+        let mut available_files: Vec<PathBuf> = Vec::new();
+        
+        for entry in entries {
+            let filepath = entry
+                .map_err(|error|
+                    // Problem enumerating entry within directory.
+                    HwmonError::Io{
+                        path: path.to_owned(),
+                        source: error
+                })?
+                .path();
+
+            if filepath.is_file() {
+                available_files.push(filepath);
+            }
+        }
 
         for file in available_files {
-            
-            let filename = file.file_name().and_then(|name| name.to_str()).unwrap();
 
-            let raw_data = std::fs::read_to_string(&file)
-                .expect(&format!("Failed to read file '{}'", &filename));
+            let Some(filename) = file
+                .file_name()
+                .and_then(|name| name.to_str())
+            else {
+                // Unlikely we'll have an empty filename. This protects against that problem however.
+                eprintln!("Invalid attribute filename: {}", file.display());
+                continue;
+            };
+
+            // TODO relocate this later. We don't want to read "write-only" files unecessarily.
+            // TODO This will abort chip-reading if any attribute file cannot be read.
+            //      Implement failure-resiliency. Maybe add a "fragile" flag to chip struct indicating something couldn't be read?
+            let raw_data: String = std::fs::read_to_string(&file)
+                .map_err(|error|
+                    // Problem reading file
+                    HwmonError::Io{
+                        path: file.to_owned(),
+                        source: error
+                    }
+                )?;
 
             let raw_data = raw_data.trim(); // Shadowing due to lifetime concerns.
 
@@ -58,14 +112,28 @@ impl HwmonChip {
                 //
                 // Global Characteristics
                 //
-                "name" => chip.name = raw_data.to_owned(),
+                "name" => chip.name = raw_data.to_owned(),  // TODO relocate earlier, exclude from available_files, "Hard-coding an invariant that this is always available/required."
                 "label" => chip.label = Some(raw_data.to_owned()),
                 "update_interval" => {
-                    let data_parse: u64 = raw_data.parse().expect(&format!("Parse Error: {} with '{}' to u64.", filename, raw_data));
+                    let data_parse: u64 = raw_data.parse()
+                        .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: file.to_str().unwrap().to_owned(),
+                                raw_data: raw_data.to_owned(),
+                                source: error
+                            }
+                        )?;
                     chip.update_interval = Some(data_parse);
                 },
                 "update_interval_us" => {
-                    let data_parse: u64 = raw_data.parse().expect(&format!("Parse Error: {} with '{}' to u64.", filename, raw_data));
+                    let data_parse: u64 = raw_data.parse()
+                        .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: file.to_str().unwrap().to_owned(),
+                                raw_data: raw_data.to_owned(),
+                                source: error
+                            }
+                        )?;
                     chip.update_interval_us = Some(data_parse);
                 },
                 "vrm" => chip.vrm = Some(raw_data.to_owned()),
@@ -73,7 +141,12 @@ impl HwmonChip {
                     match raw_data {
                         "true" | "1" => chip.beep_enable = Some(true),
                         "false" | "0" => chip.beep_enable = Some(false),
-                        _ => return Err(format!("Parse Error: {} with '{}' to bool.", filename, raw_data))
+                        _ => return Err(
+                            HwmonError::InvalidBoolean {
+                                culprit: file.to_str().unwrap().to_owned(),
+                                raw_data: raw_data.to_owned()
+                            }
+                        )
                     };
                 },
                 "uevent" => chip.uevent = Some(raw_data.to_owned()),
@@ -91,14 +164,21 @@ impl HwmonChip {
                     };
 
                     let (attribute_type, attribute_channel_str) = attribute_prefix.split_at(type_channel_boundary);
-                    let attribute_channel: usize = attribute_channel_str.parse::<usize>().unwrap();
+                    let attribute_channel: usize = attribute_channel_str.parse()
+                        .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: file.to_str().unwrap().to_owned(),
+                                raw_data: attribute_channel_str.to_owned(),
+                                source: error
+                            }
+                        )?;
                     //
                     // Attributes
                     //
                     match attribute_type {
                         "in" => {
-                            let voltage = chip.voltage.entry(attribute_channel).or_default();  // TODO this does not set runtime_prefix. Unnecessary? Getter can calculate this.
-                            voltage.set(attribute_suffix, raw_data);
+                            let voltage = chip.voltage.entry(attribute_channel).or_default();
+                            voltage.set_characteristic(attribute_suffix, raw_data)?;    // TODO re-assess attribute error recovery.
                         },
                         "cpu" => println!("Not yet implemented! ({attribute_type})"),
                         "fan" => println!("Not yet implemented! ({attribute_type})"),
@@ -109,7 +189,7 @@ impl HwmonChip {
                         "energy" => println!("Not yet implemented! ({attribute_type})"),
                         "humidity" => println!("Not yet implemented! ({attribute_type})"),
                         "intrusion" => println!("Not yet implemented! ({attribute_type})"),
-                        _ => panic!("THE SKY IS FALLING! WE SAW AN UNEXPECTED ATTRIBUTE TYPE!") // todo replace me!
+                        _ => eprintln!("Unrecognized attribute type '{attribute_type}'")
                     }
                 }
                 
@@ -129,7 +209,6 @@ impl HwmonChip {
 #[derive(Debug, Default)]
 struct HwmonVoltage {
     // Zero-indexed names, measurements in millivolts, "inX_TYPE"
-    runtime_prefix: String,         // "in#"
     minimum_millivolts: Option<i64>,
     critical_minimum_millivolts: Option<i64>,  // "lcrit"
     emergency_minimum_millivolts: Option<i64>,
@@ -148,31 +227,161 @@ struct HwmonVoltage {
 
 impl HwmonVoltage {
 
-    fn set_characteristic(&mut self, characteristic: &str, value: &str) {
+    fn set_characteristic(&mut self, characteristic: &str, value: &str) -> Result<(), HwmonError> {
         //
         // Set characteristic of attribute using keyword.
         //
 
         match characteristic {
-            "min" => self.minimum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "lcrit" => self.critical_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "lemergency" => self.emergency_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "max" => self.maximum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "crit" => self.critical_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "emergency" => self.emergency_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "input" => self.input_millivolts = Some(value.parse::<i64>().unwrap()),
-            "average" => self.average_millivolts = Some(value.parse::<i64>().unwrap()),
-            "lowest" => self.lowest_millivolts = Some(value.parse::<i64>().unwrap()),
-            "highest" => self.highest_millivolts = Some(value.parse::<i64>().unwrap()),
-            "label" => self.label = Some(value.to_owned()),
-            "enable" => self.enable = match value {
-                "true" | "1" => Some(true),
-                "false" | "0" | _ => Some(false)
+            "min" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.minimum_millivolts = Some(data_parse);
             },
-            "rated_min" => self.rated_minimum_millivolts = Some(value.parse::<i64>().unwrap()),
-            "rated_max" => self.rated_maximum_millivolts = Some(value.parse::<i64>().unwrap()),
-            _ => eprintln!("Unrecognized attribute {characteristic}={value}")
+            "lcrit" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.critical_minimum_millivolts = Some(data_parse);
+            },
+            "lemergency" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.emergency_minimum_millivolts = Some(data_parse);
+            },
+            "max" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.maximum_millivolts = Some(data_parse);
+            },
+            "crit" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.critical_maximum_millivolts = Some(data_parse);
+            },
+            "emergency" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.emergency_maximum_millivolts = Some(data_parse);
+            },
+            "input" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.input_millivolts = Some(data_parse);
+            },
+            "average" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.average_millivolts = Some(data_parse);
+            },
+            "lowest" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.lowest_millivolts = Some(data_parse);
+            },
+            "highest" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.highest_millivolts = Some(data_parse);
+            },
+            "label" => self.label = Some(value.to_owned()),
+            "enable" => {
+                match value {
+                        "true" | "1" => self.enable = Some(true),
+                        "false" | "0" => self.enable = Some(false),
+                        _ => return Err(
+                            HwmonError::InvalidBoolean {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned()
+                            }
+                        )
+                    };
+            },
+            "rated_min" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.rated_minimum_millivolts = Some(data_parse);
+            },
+            "rated_max" => {
+                let data_parse: i64 = value.parse()
+                    .map_err(|error|
+                            HwmonError::ParseIntError {
+                                culprit: characteristic.to_owned(),
+                                raw_data: value.to_owned(),
+                                source: error
+                            }
+                        )?;
+                self.rated_maximum_millivolts = Some(data_parse);
+            },
+            _ => eprintln!("Unrecognized attribute {characteristic}={value}")  // TODO possibly expand HwmonError
         }
+
+        Ok(())
     }
 
     // TODO reset_history, check if sysfs file exists first.
@@ -186,7 +395,6 @@ impl HwmonVoltage {
 #[derive(Debug, Default)]
 struct HwmonCpuVidVoltage {
     // CPU Core reference voltage, zero-indexed, measured in millivolts.
-    runtime_prefix: String,     // "cpuX_vid"
     value: u32
 }
 
@@ -197,7 +405,6 @@ impl HwmonCpuVidVoltage {
 #[derive(Debug, Default)]
 struct HwmonFan {
     // One-indexed, most units in RPM, others are scalar multipliers
-    runtime_prefix: String,
     minimum: Option<u32>,   // RPM
     maximum: Option<u32>,   // RPM
     input: Option<u32>,     // RPM
@@ -220,7 +427,6 @@ impl HwmonFan {
 
 #[derive(Debug, Default)]
 struct HwmonPwm {
-    runtime_prefix: String,
     value: Option<u8>,     // PWM, 0:255
     enable: Option<u32>,    // TODO cannot be binary; 0:no control / 1:manual control / 2+:auto speed control (varies by chip)
     mode: Option<u32>,
@@ -255,7 +461,6 @@ impl HwmonAutoPoint {
 #[derive(Debug, Default)]
 struct HwmonTemperature {
     // One-indexed
-    runtime_prefix: String,
     sensor_type: Option<u32>,   // Integer 1:6
     maximum: Option<u32>,       // MilliCelsius
     minimum: Option<u32>,       // MilliCelsius
@@ -298,7 +503,6 @@ impl HwmonTemperature {
 #[derive(Debug, Default)]
 struct HwmonCurrent {
     // One-indexed, "currX"
-    runtime_prefix: String,
     maximum: Option<u32>,   // milliampere
     minimum: Option<u32>,   // milliampere
     critical_minimum: Option<u32>,   // milliampere
@@ -325,7 +529,6 @@ impl HwmonCurrent {
 #[derive(Debug, Default)]
 struct HwmonPower {
     // One-indexed, "powerX"
-    runtime_prefix: String,
     average: Option<u32>,    // microWatt
     historical_average_interval: Option<u32>,    // milliseconds
     historical_average_interval_max: Option<u32>,    // milliseconds
@@ -362,7 +565,6 @@ impl HwmonPower {
 
 #[derive(Debug, Default)]
 struct HwmonEnergy {
-    runtime_prefix: String,
     input: Option<u32>, // microJoule
     enable: Option<bool>, // On/Off
 }
@@ -374,7 +576,6 @@ impl HwmonEnergy {
 
 #[derive(Debug, Default)]
 struct HwmonHumidity {
-    runtime_prefix: String,
     input: Option<u32>, // milli-percent or "pcm"
     enable: Option<bool>, // On/Off
 }
