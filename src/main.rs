@@ -15,13 +15,25 @@ enum HwmonError {
         source: std::io::Error
     },
     ParseIntError{
-        culprit: String,
+        path: PathBuf,
         raw_data: String,
         source: ParseIntError
     },
     InvalidBoolean{
-        culprit: String,
+        path: PathBuf,
         raw_data: String,
+    },
+    AttributeParseErrorI64{
+        characteristic: String,
+        value: String
+    },
+    AttributeParseErrorBool{
+        characteristic: String,
+        value: String
+    },
+    AttributeUnrecognized{
+        characteristic: String,
+        value: String
     }
 }
 
@@ -131,7 +143,7 @@ impl HwmonChip {
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
-                                culprit: file.to_str().unwrap().to_owned(),
+                                path: file,
                                 raw_data: raw_data.to_owned(),
                                 source: error
                             }
@@ -143,7 +155,7 @@ impl HwmonChip {
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
-                                culprit: file.to_str().unwrap().to_owned(),
+                                path: file.to_owned(),
                                 raw_data: raw_data.to_owned(),
                                 source: error
                             }
@@ -160,7 +172,7 @@ impl HwmonChip {
                         "false" | "0" => chip.beep_enable = Some(false),
                         _ => return Err(
                             HwmonError::InvalidBoolean {
-                                culprit: file.to_str().unwrap().to_owned(),
+                                path: file.to_owned(),
                                 raw_data: raw_data.to_owned()
                             }
                         )
@@ -186,7 +198,7 @@ impl HwmonChip {
                     let attribute_channel: usize = attribute_channel_str.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
-                                culprit: file.to_str().unwrap().to_owned(),
+                                path: file.to_owned(),
                                 raw_data: attribute_channel_str.to_owned(),
                                 source: error
                             }
@@ -260,10 +272,9 @@ impl HwmonVoltage {
             "min" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.minimum_millivolts = Some(data_parse);
@@ -271,10 +282,9 @@ impl HwmonVoltage {
             "lcrit" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.critical_minimum_millivolts = Some(data_parse);
@@ -282,10 +292,9 @@ impl HwmonVoltage {
             "lemergency" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.emergency_minimum_millivolts = Some(data_parse);
@@ -293,10 +302,9 @@ impl HwmonVoltage {
             "max" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.maximum_millivolts = Some(data_parse);
@@ -304,10 +312,9 @@ impl HwmonVoltage {
             "crit" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.critical_maximum_millivolts = Some(data_parse);
@@ -315,10 +322,9 @@ impl HwmonVoltage {
             "emergency" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.emergency_maximum_millivolts = Some(data_parse);
@@ -326,10 +332,9 @@ impl HwmonVoltage {
             "input" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.input_millivolts = Some(data_parse);
@@ -337,10 +342,9 @@ impl HwmonVoltage {
             "average" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.average_millivolts = Some(data_parse);
@@ -348,10 +352,9 @@ impl HwmonVoltage {
             "lowest" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.lowest_millivolts = Some(data_parse);
@@ -359,23 +362,24 @@ impl HwmonVoltage {
             "highest" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.highest_millivolts = Some(data_parse);
             },
-            "label" => self.label = Some(value.to_owned()),
+            "label" => {
+                self.label = Some(value.to_owned())
+            },
             "enable" => {
                 match value {
                         "true" | "1" => self.enable = Some(true),
                         "false" | "0" => self.enable = Some(false),
                         _ => return Err(
-                            HwmonError::InvalidBoolean {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned()
+                            HwmonError::AttributeParseErrorBool {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned()
                             }
                         )
                     };
@@ -383,10 +387,9 @@ impl HwmonVoltage {
             "rated_min" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.rated_minimum_millivolts = Some(data_parse);
@@ -394,15 +397,21 @@ impl HwmonVoltage {
             "rated_max" => {
                 let data_parse: i64 = value.parse()
                     .map_err(|error|
-                            HwmonError::ParseIntError {
-                                culprit: characteristic.to_owned(),
-                                raw_data: value.to_owned(),
-                                source: error
+                            HwmonError::AttributeParseErrorI64 {
+                                characteristic: characteristic.to_owned(),
+                                value: value.to_owned(),
                             }
                         )?;
                 self.rated_maximum_millivolts = Some(data_parse);
             },
-            _ => eprintln!("Unrecognized attribute {characteristic}={value}")  // TODO possibly expand HwmonError
+            _ =>  {
+                return Err(
+                    HwmonError::AttributeUnrecognized {
+                        characteristic: characteristic.to_owned(),
+                        value: value.to_owned()
+                    }
+                )
+            }
         }
 
         Ok(())
