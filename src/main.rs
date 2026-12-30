@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
 
 // TODO "enable"-type should be bool or something.
+// TODO "partial" flag to indicate attribute was unreadable
 // TODO Alarms... "Section 5.10 Alarms: Each channel or limit may have an associated alarm file, containing a boolean value. 1 means than an alarm condition exists, 0 means no alarm."
 // TODO Intrusion Detection
 // TODO Average Sample configuration
@@ -48,6 +49,21 @@ struct HwmonChip {
 }
 
 impl HwmonChip {
+
+    fn read_file(path: &PathBuf) -> Result<String, HwmonError> {
+        let raw_data: String = std::fs::read_to_string(&path)
+            .map_err(|error|
+                // Problem reading file
+                HwmonError::Io{
+                    path: path.to_owned(),
+                    source: error
+                }
+            )?;
+
+        let raw_data = raw_data.trim(); // Shadowing due to lifetime concerns.
+
+        Ok(raw_data.to_owned())
+    }
     
     fn from_sysfs(path: &PathBuf) -> Result<Self, HwmonError> {
 
@@ -67,7 +83,7 @@ impl HwmonChip {
             )?;
         
         let mut available_files: Vec<PathBuf> = Vec::new();
-        
+
         for entry in entries {
             let filepath = entry
                 .map_err(|error|
@@ -79,7 +95,16 @@ impl HwmonChip {
                 .path();
 
             if filepath.is_file() {
-                available_files.push(filepath);
+
+                if filepath.file_name().unwrap() == "name" {
+                    // "Name" file is special. It is the only mandatory file.
+                    // Errors here indicate we should not continue.
+                    chip.name = HwmonChip::read_file(&filepath)?.to_owned();
+                }
+                else {
+                    // Other paths are collected for later processing.
+                    available_files.push(filepath);
+                }
             }
         }
 
@@ -94,27 +119,15 @@ impl HwmonChip {
                 continue;
             };
 
-            // TODO relocate this later. We don't want to read "write-only" files unecessarily.
-            // TODO This will abort chip-reading if any attribute file cannot be read.
-            //      Implement failure-resiliency. Maybe add a "fragile" flag to chip struct indicating something couldn't be read?
-            let raw_data: String = std::fs::read_to_string(&file)
-                .map_err(|error|
-                    // Problem reading file
-                    HwmonError::Io{
-                        path: file.to_owned(),
-                        source: error
-                    }
-                )?;
-
-            let raw_data = raw_data.trim(); // Shadowing due to lifetime concerns.
-
             match filename {
                 //
                 // Global Characteristics
                 //
-                "name" => chip.name = raw_data.to_owned(),  // TODO relocate earlier, exclude from available_files, "Hard-coding an invariant that this is always available/required."
-                "label" => chip.label = Some(raw_data.to_owned()),
+                "label" => {
+                    chip.label = Some(HwmonChip::read_file(&file)?.to_owned())
+                },
                 "update_interval" => {
+                    let raw_data = HwmonChip::read_file(&file)?;
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
@@ -126,6 +139,7 @@ impl HwmonChip {
                     chip.update_interval = Some(data_parse);
                 },
                 "update_interval_us" => {
+                    let raw_data = HwmonChip::read_file(&file)?;
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
@@ -136,9 +150,12 @@ impl HwmonChip {
                         )?;
                     chip.update_interval_us = Some(data_parse);
                 },
-                "vrm" => chip.vrm = Some(raw_data.to_owned()),
+                "vrm" => {
+                    chip.vrm = Some(HwmonChip::read_file(&file)?.to_owned())
+                },
                 "beep_enable" => {
-                    match raw_data {
+                    let raw_data = HwmonChip::read_file(&file)?;
+                    match raw_data.as_str() {
                         "true" | "1" => chip.beep_enable = Some(true),
                         "false" | "0" => chip.beep_enable = Some(false),
                         _ => return Err(
@@ -149,7 +166,9 @@ impl HwmonChip {
                         )
                     };
                 },
-                "uevent" => chip.uevent = Some(raw_data.to_owned()),
+                "uevent" => {
+                    chip.uevent = Some(HwmonChip::read_file(&file)?.to_owned())
+                },
                 _ => {
 
                     let (attribute_prefix, attribute_suffix) = filename
@@ -178,7 +197,12 @@ impl HwmonChip {
                     match attribute_type {
                         "in" => {
                             let voltage = chip.voltage.entry(attribute_channel).or_default();
-                            voltage.set_characteristic(attribute_suffix, raw_data)?;    // TODO re-assess attribute error recovery.
+                            let raw_data = HwmonChip::read_file(&file)?;
+
+                            match voltage.set_characteristic(attribute_suffix, raw_data.as_str()) {
+                                Err(hwmon_error) => eprintln!("ERROR Failed to read attribute: {hwmon_error:?}"),
+                                _ => continue
+                            }
                         },
                         "cpu" => println!("Not yet implemented! ({attribute_type})"),
                         "fan" => println!("Not yet implemented! ({attribute_type})"),
