@@ -1,6 +1,8 @@
 use std::num::ParseIntError;
+use std::os::raw;
 use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
+use std::str::ParseBoolError;
 
 // TODO "enable"-type should be bool or something.
 // TODO "partial" flag to indicate attribute was unreadable
@@ -25,11 +27,13 @@ enum HwmonError {
     },
     AttributeParseErrorI64{
         characteristic: String,
-        value: String
+        value: String,
+        source: ParseIntError
     },
     AttributeParseErrorBool{
         characteristic: String,
-        value: String
+        value: String,
+        // source: ParseBoolError  // TODO Cannot implement this as-is; no source-err to provide!
     },
     AttributeUnrecognized{
         characteristic: String,
@@ -136,10 +140,25 @@ impl HwmonChip {
                 // Global Characteristics
                 //
                 "label" => {
-                    chip.label = Some(HwmonChip::read_file(&file)?.to_owned())
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
+
+                    chip.label = Some(raw_data.to_owned());
                 },
                 "update_interval" => {
-                    let raw_data = HwmonChip::read_file(&file)?;
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
+
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
@@ -151,7 +170,13 @@ impl HwmonChip {
                     chip.update_interval = Some(data_parse);
                 },
                 "update_interval_us" => {
-                    let raw_data = HwmonChip::read_file(&file)?;
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
                     let data_parse: u64 = raw_data.parse()
                         .map_err(|error|
                             HwmonError::ParseIntError {
@@ -163,10 +188,23 @@ impl HwmonChip {
                     chip.update_interval_us = Some(data_parse);
                 },
                 "vrm" => {
-                    chip.vrm = Some(HwmonChip::read_file(&file)?.to_owned())
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
+                    chip.vrm = Some(raw_data.to_owned());
                 },
                 "beep_enable" => {
-                    let raw_data = HwmonChip::read_file(&file)?;
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
                     match raw_data.as_str() {
                         "true" | "1" => chip.beep_enable = Some(true),
                         "false" | "0" => chip.beep_enable = Some(false),
@@ -179,7 +217,14 @@ impl HwmonChip {
                     };
                 },
                 "uevent" => {
-                    chip.uevent = Some(HwmonChip::read_file(&file)?.to_owned())
+                    let raw_data = match HwmonChip::read_file(&file) {
+                        Ok(data) => data,
+                        Err(hwmon_error) => {
+                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            continue;
+                        }
+                    };
+                    chip.uevent = Some(raw_data.to_owned());
                 },
                 _ => {
 
@@ -209,10 +254,16 @@ impl HwmonChip {
                     match attribute_type {
                         "in" => {
                             let voltage = chip.voltage.entry(attribute_channel).or_default();
-                            let raw_data = HwmonChip::read_file(&file)?;
+                            let raw_data = match HwmonChip::read_file(&file) {
+                                Ok(data) => data,
+                                Err(hwmon_error) => {
+                                    eprintln!("ERROR Failed to read attribute file: {hwmon_error:?}");
+                                    continue;
+                                }
+                            };
 
                             match voltage.set_characteristic(attribute_suffix, raw_data.as_str()) {
-                                Err(hwmon_error) => eprintln!("ERROR Failed to read attribute: {hwmon_error:?}"),
+                                Err(hwmon_error) => eprintln!("ERROR Failed to parse attribute file content: {hwmon_error:?}"),
                                 _ => continue
                             }
                         },
@@ -275,6 +326,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.minimum_millivolts = Some(data_parse);
@@ -285,6 +337,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.critical_minimum_millivolts = Some(data_parse);
@@ -295,6 +348,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.emergency_minimum_millivolts = Some(data_parse);
@@ -305,6 +359,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.maximum_millivolts = Some(data_parse);
@@ -315,6 +370,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.critical_maximum_millivolts = Some(data_parse);
@@ -325,6 +381,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.emergency_maximum_millivolts = Some(data_parse);
@@ -335,6 +392,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.input_millivolts = Some(data_parse);
@@ -345,6 +403,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.average_millivolts = Some(data_parse);
@@ -355,6 +414,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.lowest_millivolts = Some(data_parse);
@@ -365,6 +425,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.highest_millivolts = Some(data_parse);
@@ -390,6 +451,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.rated_minimum_millivolts = Some(data_parse);
@@ -400,6 +462,7 @@ impl HwmonVoltage {
                             HwmonError::AttributeParseErrorI64 {
                                 characteristic: characteristic.to_owned(),
                                 value: value.to_owned(),
+                                source: error
                             }
                         )?;
                 self.rated_maximum_millivolts = Some(data_parse);
