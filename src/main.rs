@@ -82,12 +82,15 @@ impl HwmonChip {
     }
     
     fn from_sysfs(path: &PathBuf) -> Result<Self, HwmonError> {
+        // "Name" file is special. It is the only mandatory file.
+        // Errors here indicate we should not continue.
+        let name = Self::read_file(&path.join("name"))?;
 
         let mut chip: HwmonChip = Self {
             sysfs_path: path.to_owned(),
+            name: name.to_owned(),
             ..Self::default()
         };
-
 
         let entries = std::fs::read_dir(path)
             .map_err(|error|
@@ -111,16 +114,8 @@ impl HwmonChip {
                 .path();
 
             if filepath.is_file() {
-
-                if filepath.file_name().unwrap() == "name" {
-                    // "Name" file is special. It is the only mandatory file.
-                    // Errors here indicate we should not continue.
-                    chip.name = HwmonChip::read_file(&filepath)?.to_owned();
-                }
-                else {
-                    // Other paths are collected for later processing.
-                    available_files.push(filepath);
-                }
+                // Other paths are collected for later processing.
+                available_files.push(filepath);
             }
         }
 
@@ -140,7 +135,7 @@ impl HwmonChip {
                 // Global Characteristics
                 //
                 "label" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -151,7 +146,7 @@ impl HwmonChip {
                     chip.label = Some(raw_data.to_owned());
                 },
                 "update_interval" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -170,7 +165,7 @@ impl HwmonChip {
                     chip.update_interval = Some(data_parse);
                 },
                 "update_interval_us" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -188,7 +183,7 @@ impl HwmonChip {
                     chip.update_interval_us = Some(data_parse);
                 },
                 "vrm" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -198,7 +193,7 @@ impl HwmonChip {
                     chip.vrm = Some(raw_data.to_owned());
                 },
                 "beep_enable" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -217,7 +212,7 @@ impl HwmonChip {
                     };
                 },
                 "uevent" => {
-                    let raw_data = match HwmonChip::read_file(&file) {
+                    let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
                             eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
@@ -254,7 +249,7 @@ impl HwmonChip {
                     match attribute_type {
                         "in" => {
                             let voltage = chip.voltage.entry(attribute_channel).or_default();
-                            let raw_data = match HwmonChip::read_file(&file) {
+                            let raw_data = match Self::read_file(&file) {
                                 Ok(data) => data,
                                 Err(hwmon_error) => {
                                     eprintln!("ERROR Failed to read attribute file: {hwmon_error:?}");
