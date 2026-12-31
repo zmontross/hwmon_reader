@@ -66,12 +66,12 @@ struct HwmonChip {
 
 impl HwmonChip {
 
-    fn read_file(path: &PathBuf) -> Result<String, HwmonError> {
+    fn read_file(path: &Path) -> Result<String, HwmonError> {
         let raw_data: String = std::fs::read_to_string(&path)
             .map_err(|error|
                 // Problem reading file
                 HwmonError::Io{
-                    path: path.to_owned(),
+                    path: path.to_path_buf(),
                     source: error
                 }
             )?;
@@ -143,7 +143,7 @@ impl HwmonChip {
                         }
                     };
 
-                    chip.label = Some(raw_data.to_owned());
+                    chip.label = Some(raw_data);
                 },
                 "update_interval" => {
                     let raw_data = match Self::read_file(&file) {
@@ -158,7 +158,7 @@ impl HwmonChip {
                         .map_err(|error|
                             HwmonError::ParseIntError {
                                 path: file,
-                                raw_data: raw_data.to_owned(),
+                                raw_data: raw_data,
                                 source: error
                             }
                         )?;
@@ -176,7 +176,7 @@ impl HwmonChip {
                         .map_err(|error|
                             HwmonError::ParseIntError {
                                 path: file.to_owned(),
-                                raw_data: raw_data.to_owned(),
+                                raw_data: raw_data,
                                 source: error
                             }
                         )?;
@@ -190,7 +190,7 @@ impl HwmonChip {
                             continue;
                         }
                     };
-                    chip.vrm = Some(raw_data.to_owned());
+                    chip.vrm = Some(raw_data);
                 },
                 "beep_enable" => {
                     let raw_data = match Self::read_file(&file) {
@@ -206,7 +206,7 @@ impl HwmonChip {
                         _ => return Err(
                             HwmonError::InvalidBoolean {
                                 path: file.to_owned(),
-                                raw_data: raw_data.to_owned()
+                                raw_data: raw_data
                             }
                         )
                     };
@@ -219,7 +219,7 @@ impl HwmonChip {
                             continue;
                         }
                     };
-                    chip.uevent = Some(raw_data.to_owned());
+                    chip.uevent = Some(raw_data);
                 },
                 _ => {
 
