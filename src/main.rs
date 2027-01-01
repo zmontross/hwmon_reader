@@ -1,8 +1,6 @@
 use std::num::ParseIntError;
-use std::os::raw;
 use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
-use std::str::ParseBoolError;
 
 // TODO "enable"-type should be bool or something.
 // TODO "partial" flag to indicate attribute was unreadable
@@ -41,6 +39,77 @@ enum HwmonError {
     }
 }
 
+
+#[derive(Debug, Default)]
+enum AccessFlags {
+    #[default]
+    RO,
+    WO,
+    RW
+}
+
+#[derive(Debug, Default)]
+struct AttributeFile {
+    atype: String,
+    number: Option<usize>,
+    item: Option<String>,
+    generic_template: String,
+    path: PathBuf
+}
+
+impl AttributeFile {
+    fn from(filename: &str) -> Result<Self, HwmonError> {
+
+        let mut attribute = AttributeFile {
+            ..Self::default()
+        };
+
+        // Ensures unsplittable items, e.g. "pwm7", parse properly.
+        let (prefix, item) = match filename.split_once('_') {
+            Some((prefix, item)) => (prefix, Some(item)),
+            None => (filename, None)
+        };
+        attribute.item = item.map(str::to_owned);
+
+        let has_index_number = prefix.find(|c: char| c.is_ascii_digit());
+        match has_index_number {
+            Some(index) => {
+                let (atype, number) = prefix.split_at(index);
+
+                attribute.atype = atype.to_owned();
+                attribute.number = Some(number.parse::<usize>()
+                    .map_err(
+                        |error| 
+                        HwmonError::ParseIntError {
+                                    path: PathBuf::from(filename), // TODO Re-evaluate.
+                                    raw_data: number.to_owned(),
+                                    source: error
+                                }
+                    )?);
+            },
+            None => {
+                // Covers cases like "samples" or "temp_samples" or something unknown/unclassified.
+                attribute.atype = prefix.to_owned();
+                attribute.number = None;
+            }
+        }
+
+        attribute.generic_template = match (&attribute.number, &attribute.item) {
+            (Some(_), Some(item)) => {
+                format!("{}Y_{}", attribute.atype, item)
+            },
+            (Some(_), None) => {
+                format!("{}Y", attribute.atype)
+            },
+            _ => filename.to_owned()
+        };
+
+        attribute.path = PathBuf::from(filename);
+
+        Ok(attribute)
+
+    }
+}
 
 #[derive(Debug, Default)]
 struct HwmonChip {
@@ -88,7 +157,7 @@ impl HwmonChip {
 
         let mut chip: HwmonChip = Self {
             sysfs_path: path.to_owned(),
-            name: name.to_owned(),
+            name: name,
             ..Self::default()
         };
 
@@ -138,7 +207,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -149,7 +218,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -168,7 +237,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -186,7 +255,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -196,7 +265,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -215,7 +284,7 @@ impl HwmonChip {
                     let raw_data = match Self::read_file(&file) {
                         Ok(data) => data,
                         Err(hwmon_error) => {
-                            eprintln!("ERROR Failed to read file: ${hwmon_error:?}");
+                            eprintln!("ERROR Failed to read file: {hwmon_error:?}");
                             continue;
                         }
                     };
@@ -258,7 +327,7 @@ impl HwmonChip {
                             };
 
                             match voltage.set_characteristic(attribute_suffix, raw_data.as_str()) {
-                                Err(hwmon_error) => eprintln!("ERROR Failed to parse attribute file content: {hwmon_error:?}"),
+                                Err(hwmon_error) => eprintln!("ERROR Failed to parse attribute file content: {} - {:?}", file.display(), hwmon_error),
                                 _ => continue
                             }
                         },
@@ -729,6 +798,22 @@ fn main() -> Result<(), String> {
     let hwmon0_path= PathBuf::from("/sys/class/hwmon/hwmon0");
     let chip: HwmonChip = HwmonChip::from_sysfs(&hwmon0_path).unwrap();
     dbg!(&chip);
+
+
+    let attribute_test_1 = AttributeFile::from("in7_rated_min").unwrap();
+    println!("{} -> {}", attribute_test_1.atype, attribute_test_1.generic_template);
+
+    let attribute_test_2 = AttributeFile::from("pwm19").unwrap();
+    println!("{} -> {}", attribute_test_2.atype, attribute_test_2.generic_template);
+
+    let attribute_test_3 = AttributeFile::from("vrm").unwrap();
+    println!("{} -> {}", attribute_test_3.atype, attribute_test_3.generic_template);
+
+    let attribute_test_4 = AttributeFile::from("update_interval_us").unwrap();
+    println!("{} -> {}", attribute_test_4.atype, attribute_test_4.generic_template);
+
+    let attribute_test_5 = AttributeFile::from("cpu3_vid").unwrap();
+    println!("{} -> {}", attribute_test_5.atype, attribute_test_5.generic_template);
 
     Ok(())
 

@@ -1,0 +1,122 @@
+filename,unit,access
+name,string,RO
+label,string,RO
+update_interval,millisecond,RW
+update_interval_us,microsecond,RW
+inY_min,millivolt,RW
+inY_lcrit,millivolt,RW
+inY_lemergency,millivolt,RW
+inY_max,millivolt,RW
+inY_crit,millivolt,RW
+inY_emergency,millivolt,RW
+inY_input,millivolt,RO
+inY_average,millivolt,RO
+inY_lowest,millivolt,RO
+inY_highest,millivolt,RO
+inY_reset_history,units,WO
+in_reset_history,units,WO
+inY_label,string,RO
+inY_enable,binary,RW
+inY_fault,binary,RO
+cpuY_vid,millivolt,RO
+vrm,units,RW
+inY_rated_min,millivolt,RO
+inY_rated_max,millivolt,RO
+fanY_min,RPM,RW
+fanY_max,RPM,RW
+fanY_input,RPM,RO
+fanY_div,units,RW
+fanY_pulses,pulses/revolution,RW
+fanY_target,RPM,RW
+fanY_label,string,RO
+fanY_enable,binary,RW
+fanY_fault,binary,RO
+pwmY,units,RW
+pwmY_enable,units,RW
+pwmY_mode,binary,RW
+pwmY_freq,hertz,RW
+pwmY_auto_channels_temp,units,RW
+pwmY_auto_pointZ_pwm,units,RW
+pwmY_auto_pointZ_temp,millidegree Celsius,RW
+pwmY_auto_pointZ_temp_hyst,millidegree Celsius,RW
+tempY_auto_pointZ_pwm,units,RW
+tempY_auto_pointZ_temp,millidegree Celsius,RW
+tempY_auto_pointZ_temp_hyst,millidegree Celsius,RW
+tempY_type,units,RW
+tempY_max,millidegree Celsius,RW
+tempY_max_alarm,binary,RO
+tempY_min,millidegree Celsius,RW
+tempY_min_alarm,binary,RO
+tempY_max_hyst,millidegree Celsius,RW
+tempY_min_hyst,millidegree Celsius,RW
+tempY_input,millidegree Celsius,RO
+tempY_crit,millidegree Celsius,RW
+tempY_crit_alarm,binary,RO
+tempY_crit_hyst,millidegree Celsius,RW
+tempY_emergency,millidegree Celsius,RW
+tempY_emergency_alarm,binary,RO
+tempY_emergency_hyst,millidegree Celsius,RW
+tempY_lcrit,millidegree Celsius,RW
+tempY_lcrit_hyst,millidegree Celsius,RW
+tempY_offset,millidegree Celsius,RW
+tempY_label,string,RO
+tempY_lowest,millidegree Celsius,RO
+tempY_highest,millidegree Celsius,RO
+tempY_reset_history,units,WO
+temp_reset_history,units,WO
+tempY_enable,binary,RW
+tempY_rated_min,millidegree Celsius,RO
+tempY_rated_max,millidegree Celsius,RO
+currY_max,milliampere,RW
+currY_min,milliampere,RW
+currY_lcrit,milliampere,RW
+currY_crit,milliampere,RW
+currY_emergency,milliampere,RW
+currY_input,milliampere,RO
+currY_average,milliampere,RO
+currY_lowest,milliampere,RO
+currY_highest,milliampere,RO
+currY_reset_history,units,WO
+curr_reset_history,units,WO
+currY_enable,binary,RW
+currY_rated_min,milliampere,RO
+currY_rated_max,milliampere,RO
+powerY_average,microWatt,RO
+powerY_average_interval,millisecond,RW
+powerY_average_interval_max,millisecond,RO
+powerY_average_interval_min,millisecond,RO
+powerY_average_highest,microWatt,RO
+powerY_average_lowest,microWatt,RO
+powerY_average_max,microWatt,RW
+powerY_average_min,microWatt,RW
+powerY_input,microWatt,RO
+powerY_input_highest,microWatt,RO
+powerY_input_lowest,microWatt,RO
+powerY_reset_history,units,WO
+powerY_accuracy,percent,RO
+powerY_cap,microWatt,RW
+powerY_cap_hyst,microWatt,RW
+powerY_cap_max,microWatt,RO
+powerY_cap_min,microWatt,RO
+powerY_max,microWatt,RW
+powerY_crit,microWatt,RW
+powerY_enable,binary,RW
+powerY_rated_min,microWatt,RO
+powerY_rated_max,microWatt,RO
+energyY_input,microJoule,RO
+energyY_enable,binary,RW
+humidityY_alarm,binary,RO
+humidityY_enable,binary,RW
+humidityY_fault,binary,RO
+humidityY_input,milli-percent,RO
+humidityY_label,string,RO
+humidityY_max,milli-percent,RW
+humidityY_max_alarm,binary,RO
+humidityY_max_hyst,milli-percent,RW
+humidityY_min,milli-percent,RW
+humidityY_min_alarm,binary,RO
+humidityY_min_hyst,milli-percent,RW
+humidityY_rated_min,milli-percent,RO
+humidityY_rated_max,milli-percent,RO
+intrusionY_alarm,binary,RW
+intrusionY_beep,binary,RW
